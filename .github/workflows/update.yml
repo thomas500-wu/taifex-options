@@ -1,0 +1,53 @@
+name: 更新選擇權儀表板
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["data/**", "README.md"]
+  schedule:
+    # cron 用 UTC；台灣 = UTC+8。期交所有時晚給資料，所以一晚跑幾次
+    - cron: "13 7 * * 1-5"    # 台灣 15:13
+    - cron: "43 8 * * 1-5"    # 台灣 16:43
+    - cron: "43 10 * * 1-5"   # 台灣 18:43
+    - cron: "43 13 * * 1-5"   # 台灣 21:43
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: 測試計算核心
+        run: node --test tests/*.test.js
+      - name: 抓期交所資料
+        run: python build.py
+      - name: 存波動率歷史
+        run: |
+          git add data/iv_history.csv
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: 更新波動率歷史"
+          git pull --rebase origin main
+          git push
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
